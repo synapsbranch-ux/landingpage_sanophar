@@ -1,0 +1,57 @@
+name: Sync landing page to original repository
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-original-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'synapsbranch-ux/landingpage_sanophar' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push main with the configured deploy key and verify the remote
+        shell: bash
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY_SANOPHAR }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DEPLOY_KEY" ]]; then
+            echo "::error::The Actions secret DEPLOY_KEY_SANOPHAR is missing."
+            exit 1
+          fi
+
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$ssh_dir/key"
+          unset DEPLOY_KEY
+
+          # GitHub's published Ed25519 host key, checked on the SSH endpoint for port 443.
+          printf '%s\n' '[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+
+          target='ssh://git@ssh.github.com:443/sanophartech-netizen/Landing_page_sanophar.git'
+          revision=$(git rev-parse HEAD)
+          git push "$target" "$revision:refs/heads/main"
+
+          remote_revision=$(git ls-remote --exit-code "$target" refs/heads/main | cut -f1)
+          if [[ "$remote_revision" != "$revision" ]]; then
+            echo "::error::Original main is $remote_revision, expected $revision."
+            exit 1
+          fi
+          echo "Verified sanophartech-netizen/Landing_page_sanophar main at $remote_revision."
