@@ -1,0 +1,45 @@
+name: Check landing page sync
+
+on:
+  push:
+    branches: [sync/check-origin]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify existing repository deploy key
+        shell: bash
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DEPLOY_KEY" ]]; then
+            echo "::error::DEPLOY_KEY is missing."
+            exit 1
+          fi
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$ssh_dir/key"
+          unset DEPLOY_KEY
+          printf '%s\n' '[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+          target='ssh://git@ssh.github.com:443/sanophartech-netizen/Landing_page_sanophar.git'
+          git ls-remote --symref "$target" HEAD refs/heads/main
+          if git ls-remote --exit-code "$target" refs/heads/main > /dev/null; then
+            git fetch --no-tags "$target" refs/heads/main
+            echo 'Top-level paths on original main:'
+            git ls-tree --name-only FETCH_HEAD
+            candidate=$(git -c user.name=check -c user.email=check@example.invalid commit-tree 'FETCH_HEAD^{tree}' -p FETCH_HEAD -m 'Check sync permissions')
+            git push --dry-run "$target" "${candidate}:refs/heads/main"
+          else
+            git push --dry-run "$target" HEAD:refs/heads/main
+          fi
