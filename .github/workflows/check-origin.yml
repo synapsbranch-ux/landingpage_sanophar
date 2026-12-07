@@ -18,11 +18,11 @@ jobs:
       - name: Verify existing repository deploy key
         shell: bash
         env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY_SANOPHAR }}
         run: |
           set -euo pipefail
           if [[ -z "$DEPLOY_KEY" ]]; then
-            echo "::error::DEPLOY_KEY is missing."
+            echo "::error::DEPLOY_KEY_SANOPHAR is missing."
             exit 1
           fi
           ssh_dir=$(mktemp -d)
