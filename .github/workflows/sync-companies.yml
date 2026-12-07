@@ -1,0 +1,45 @@
+name: Sync companies
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sync-companies
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'synapsbranch-ux/landingpage_sanophar'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: sanophar
+            repo: sanophartech-netizen/Landing_page_sanophar
+            branch: main
+            secret: DEPLOY_KEY_SANOPHAR
+    name: sync-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push to ${{ matrix.repo }}
+        env:
+          DEPLOY_KEY: ${{ secrets[matrix.secret] }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes"
+          # pas de --force : si l'entreprise a modifié son repo, le push échoue
+          git push "git@github.com:${{ matrix.repo }}.git" "HEAD:${{ matrix.branch }}"
